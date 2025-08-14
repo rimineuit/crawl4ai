@@ -1,0 +1,1312 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        288
+      ],
+      "id": "f2141bc5-0350-4ecb-ad18-40b2db261c03",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "cJh789ticENVqRy5",
+          "name": "tra_account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1984,
+        -80
+      ],
+      "id": "6f25ef14-2bab-4b40-9290-8ecd082ef221",
+      "name": "When chat message received",
+      "webhookId": "c7d8fd05-7a68-4a05-848d-f0d3290e87b2"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.chatInput }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1760,
+        -80
+      ],
+      "id": "03eee0c3-660f-4a6c-9398-43d0f14790f1",
+      "name": "Lấy links mới"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the XML string from the previous node\nconst xmlString = $input.first().json.data; // Adjust based on your input structure\n\n// Initialize the output array\nconst output = [];\n\n// Regular expression to match <item> elements\nconst itemRegex = /<item>[\\s\\S]*?<\\/item>/g;\n// Regular expressions to match title (with CDATA), pubDate, and link\nconst titleRegex = /<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/title>/;\nconst pubDateRegex = /<pubDate>([\\s\\S]*?)<\\/pubDate>/;\nconst linkRegex = /<link>([\\s\\S]*?)<\\/link>/;\n\n// Find all <item> elements\nconst items = xmlString.match(itemRegex) || [];\n\n// Iterate over each item and extract title, pubDate, and link\nfor (const item of items) {\n    const titleMatch = item.match(titleRegex);\n    const pubDateMatch = item.match(pubDateRegex);\n    const linkMatch = item.match(linkRegex);\n\n    // Ensure all required fields are found\n    if (titleMatch && pubDateMatch && linkMatch) {\n        output.push({\n            json: {\n                title: titleMatch[1].trim(), // Extract text, ignoring CDATA\n                pubDate: pubDateMatch[1].trim(),\n                url: linkMatch[1].trim()\n            }\n        });\n    }\n}\n\n// Return the extracted data\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1536,
+        -80
+      ],
+      "id": "3a5e39d3-da2e-4269-a3f7-3aee9b5fe352",
+      "name": "Lấy XML"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Initialize the output array\nconst output = [];\n\n// Process each input item\nfor (const item of $input.all()) {\n    const input = item.json;\n\n    // Remove CDATA from pubDate and url\n    const pubDate = input.pubDate.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/, '$1').trim();\n    const url = input.url.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/, '$1').trim();\n\n    // Add to output\n    output.push({\n        json: {\n            title: input.title.trim(),\n            pubDate: pubDate,\n            url: url\n        }\n    });\n}\n\n// Return the extracted data\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1312,
+        -80
+      ],
+      "id": "f84cbb3f-0f66-4ccf-a0e1-e04b8cc09f82",
+      "name": "Parse nội dung XML"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "results[0].html",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "body",
+              "cssSelector": "body",
+              "returnValue": "html"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        -576,
+        64
+      ],
+      "id": "ca0b74a4-7c18-4159-af25-870e02e28d47",
+      "name": "Lấy body để giảm tokens"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=I have an HTML page from a public news website. Please identify and return the appropriate CSS selectors for the following fields in JSON format:\n- title: the news article’s title  \n- published_time: the published date/time of the article (if available)\n- content: the main content of the article (the css that contain all main content of the articles)  \n- author: the author's name (if available)\nThe result must be returned as a JSON object only, like this:\n{\n  \"title\": \"CSS_SELECTOR\",\n  \"published_time\": \"CSS_SELECTOR\",\n  \"content\": \"CSS_SELECTOR\",\n  \"author\": \"CSS_SELECTOR\"\n}\nDo not return anything else — no explanation, no extracted content, no comments, no schema.\nThe HTML is:\n{{ $json.body }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        -288,
+        64
+      ],
+      "id": "422019e5-a4e2-471e-b194-76f931d20689",
+      "name": "Dùng LLM lấy schema"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json.text;\n\n// Tìm phần JSON từ dấu mở đầu đến đóng cuối\nconst jsonStart = rawText.indexOf('{');\nconst jsonEnd = rawText.lastIndexOf('}') + 1;\nconst jsonString = rawText.slice(jsonStart, jsonEnd);\nconst parsedJSON = JSON.parse(jsonString);\n\n// Bọc lại\nreturn {\n  schema: parsedJSON\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        64
+      ],
+      "id": "9454a8d2-df85-42a6-a0b4-6b382e90677f",
+      "name": "Lấy json schema từ LLM"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://crawl4ai:11235/crawl",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"urls\": [\n    \"{{ $('Parse nội dung XML').item.json.url }}\"\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        288,
+        64
+      ],
+      "id": "84e7b8be-49cb-44f2-9994-ff44fbdf93a4",
+      "name": "Test thử schema",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "results[0].html",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "={{ $('Lấy json schema từ LLM').item.json.schema.title }}"
+            },
+            {
+              "key": "pub",
+              "cssSelector": "={{ $('Lấy json schema từ LLM').item.json.schema.published_time }}"
+            },
+            {
+              "key": "content",
+              "cssSelector": "={{ $('Lấy json schema từ LLM').item.json.schema.content }}"
+            },
+            {
+              "key": "author",
+              "cssSelector": "={{ $('Lấy json schema từ LLM').item.json.schema.author }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        512,
+        64
+      ],
+      "id": "7d1a97d6-7280-4d53-b71b-0f6606897ce9",
+      "name": "Parse thử"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "website_test",
+          "mode": "list",
+          "cachedResultName": "website_test"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website_url": "={{ $('When chat message received').item.json.chatInput }}",
+            "schema": "={{ $('Lấy json schema từ LLM').item.json.schema }}",
+            "http": false
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "website_url",
+              "displayName": "website_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "schema",
+              "displayName": "schema",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "http",
+              "displayName": "http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        736,
+        64
+      ],
+      "id": "092c6b35-0dd4-43e6-9556-7440ad7c09f3",
+      "name": "Thêm vào database",
+      "credentials": {
+        "postgres": {
+          "id": "YpQf7pezQ7TIXBgb",
+          "name": "uit"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1088,
+        -80
+      ],
+      "id": "b240e58f-65ec-4d44-9f06-5566231124a7",
+      "name": "Lấy bằng HTTP",
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://crawl4ai:11235/crawl",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"urls\": [\n    \"{{ $json.url }}\"\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -864,
+        64
+      ],
+      "id": "c35d5db7-da7e-4bfc-8862-1c57be0fde07",
+      "name": "Lấy HTML bằng crawl4ai",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -576,
+        -112
+      ],
+      "id": "d9244580-a4b6-4089-bb28-456102baa192",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "2XjVjGcZlwgzDlpq",
+          "name": "rimine_uit"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=I have an HTML page from a public news website. Please identify and return the appropriate CSS selectors for the following fields in JSON format:\n- title: the news article’s title  \n- published_time: the published date/time of the article (if available)\n- content: the main content of the article (the css that contain all main content of the articles)  \n- author: the author's name (if available)\nThe result must be returned as a JSON object only, like this:\n{\n  \"title\": \"CSS_SELECTOR\",\n  \"published_time\": \"CSS_SELECTOR\",\n  \"content\": \"CSS_SELECTOR\",\n  \"author\": \"CSS_SELECTOR\"\n}\nDo not return anything else — no explanation, no extracted content, no comments, no schema.\nThe HTML is:\n{{ $json.body }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        -640,
+        -336
+      ],
+      "id": "e8cb9d32-55a3-4d8a-a3e9-697f0f5bb298",
+      "name": "Dùng LLM lấy schema1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json.text;\n\n// Tìm phần JSON từ dấu mở đầu đến đóng cuối\nconst jsonStart = rawText.indexOf('{');\nconst jsonEnd = rawText.lastIndexOf('}') + 1;\nconst jsonString = rawText.slice(jsonStart, jsonEnd);\nconst parsedJSON = JSON.parse(jsonString);\n\n// Bọc lại\nreturn {\n  schema: parsedJSON\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        -240
+      ],
+      "id": "652adb11-3de2-4a65-a25f-88163511bf93",
+      "name": "Lấy json schema từ LLM1"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "={{ $('Lấy json schema từ LLM1').item.json.schema.title }}"
+            },
+            {
+              "key": "pub",
+              "cssSelector": "={{ $('Lấy json schema từ LLM1').item.json.schema.published_time }}"
+            },
+            {
+              "key": "content",
+              "cssSelector": "={{ $('Lấy json schema từ LLM1').item.json.schema.content }}"
+            },
+            {
+              "key": "author",
+              "cssSelector": "={{ $('Lấy json schema từ LLM1').item.json.schema.author }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        288,
+        -240
+      ],
+      "id": "501c3b0c-692a-4627-b852-b7839bc13c90",
+      "name": "Parse thử1"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "website_test",
+          "mode": "list",
+          "cachedResultName": "website_test"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website_url": "={{ $('When chat message received').item.json.chatInput }}",
+            "schema": "={{ $('Lấy json schema từ LLM1').item.json.schema }}",
+            "http": true
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "website_url",
+              "displayName": "website_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "schema",
+              "displayName": "schema",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "http",
+              "displayName": "http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "boolean",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        512,
+        -240
+      ],
+      "id": "145534db-4e21-4f5e-9442-b3f4c7cf15e4",
+      "name": "Thêm vào database1",
+      "credentials": {
+        "postgres": {
+          "id": "YpQf7pezQ7TIXBgb",
+          "name": "uit"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "body",
+              "cssSelector": "body",
+              "returnValue": "html"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        -864,
+        -240
+      ],
+      "id": "cc000b2b-b698-42fc-9f16-1cfe8bd75899",
+      "name": "Lấy body để giảm tokens2"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "articles_test",
+          "mode": "list",
+          "cachedResultName": "articles_test"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "title": "={{ $json.title }}",
+            "content": "={{ $json.content }}",
+            "author": "={{ $json.author }}",
+            "published_at": "={{ $('Loop Over Items1').item.json.pubDate }}",
+            "url": "={{ $('Loop Over Items1').item.json.url }}",
+            "source": "={{ $('Loop Over Items').item.json.website_url }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": true,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "published_at",
+              "displayName": "published_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "skipOnConflict": true
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        288,
+        752
+      ],
+      "id": "ca8dd28f-6fb2-4369-9c8d-74ff1e7228e5",
+      "name": "Insert rows in a table2",
+      "retryOnFail": true,
+      "alwaysOutputData": false,
+      "credentials": {
+        "postgres": {
+          "id": "YpQf7pezQ7TIXBgb",
+          "name": "uit"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1504,
+        800
+      ],
+      "id": "ecc4f6c3-8c40-43c0-a299-5c20dbe93ee8",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1952,
+        800
+      ],
+      "id": "d31b2ee6-3e87-46f3-8bce-425919a6bdaf",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "select",
+        "schema": {
+          "__rl": true,
+          "value": "public",
+          "mode": "list",
+          "cachedResultName": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "website_test",
+          "mode": "list",
+          "cachedResultName": "website_test"
+        },
+        "returnAll": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1728,
+        800
+      ],
+      "id": "7aa7cacd-c43c-41de-adb1-9364d0268826",
+      "name": "Select rows from a table",
+      "credentials": {
+        "postgres": {
+          "id": "YpQf7pezQ7TIXBgb",
+          "name": "uit"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Parse nội dung XML').item.json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        64,
+        -240
+      ],
+      "id": "fe1f560f-8613-4281-8cae-e1185e4cdcee",
+      "name": "Lấy bằng HTTP1",
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.website_url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1280,
+        672
+      ],
+      "id": "49f55cb8-3b49-467e-a99b-6fc182e1864d",
+      "name": "Lấy links mới1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the XML string from the previous node\nconst xmlString = $input.first().json.data; // Adjust based on your input structure\n\n// Initialize the output array\nconst output = [];\n\n// Regular expression to match <item> elements\nconst itemRegex = /<item>[\\s\\S]*?<\\/item>/g;\n// Regular expressions to match title (with CDATA), pubDate, and link\nconst titleRegex = /<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/title>/;\nconst pubDateRegex = /<pubDate>([\\s\\S]*?)<\\/pubDate>/;\nconst linkRegex = /<link>([\\s\\S]*?)<\\/link>/;\n\n// Find all <item> elements\nconst items = xmlString.match(itemRegex) || [];\n\n// Iterate over each item and extract title, pubDate, and link\nfor (const item of items) {\n    const titleMatch = item.match(titleRegex);\n    const pubDateMatch = item.match(pubDateRegex);\n    const linkMatch = item.match(linkRegex);\n\n    // Ensure all required fields are found\n    if (titleMatch && pubDateMatch && linkMatch) {\n        output.push({\n            json: {\n                title: titleMatch[1].trim(), // Extract text, ignoring CDATA\n                pubDate: pubDateMatch[1].trim(),\n                url: linkMatch[1].trim()\n            }\n        });\n    }\n}\n\n// Return the extracted data\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1056,
+        672
+      ],
+      "id": "8262acf9-3e79-4d7c-838e-a4fd868a9a13",
+      "name": "Lấy XML1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Initialize the output array\nconst output = [];\n\n// Process each input item\nfor (const item of $input.all()) {\n    const input = item.json;\n\n    // Remove CDATA from pubDate and url\n    const pubDate = input.pubDate.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/, '$1').trim();\n    const url = input.url.replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/, '$1').trim();\n\n    // Add to output\n    output.push({\n        json: {\n            title: input.title.trim(),\n            pubDate: pubDate,\n            url: url\n        }\n    });\n}\n\n// Return the extracted data\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -832,
+        672
+      ],
+      "id": "ba6ead10-b2e5-43b1-8230-e1f2fe54aede",
+      "name": "Parse nội dung XML1"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": "={{ $prevNode.name == \"Parse nội dung XML1\"}}"
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -608,
+        672
+      ],
+      "id": "324f84e8-a965-4dd1-8a55-87fa01a4834f",
+      "name": "Loop Over Items1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8f63e9fc-25e2-4bfa-a7d2-7ab618e95395",
+              "leftValue": "={{ $('Loop Over Items').item.json.http }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -384,
+        672
+      ],
+      "id": "1494ed9f-e8b8-4b96-b06d-8a732d1875e3",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        576
+      ],
+      "id": "570af891-60ea-4971-bcd1-505a3b68b5db",
+      "name": "Lấy bằng HTTP2",
+      "executeOnce": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "results[0].html",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.title }}"
+            },
+            {
+              "key": "content",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.content }}"
+            },
+            {
+              "key": "author",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.author }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        64,
+        768
+      ],
+      "id": "8f972531-d266-47f4-84c8-8bc1b2538dfa",
+      "name": "Parse thử3"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.title }}"
+            },
+            {
+              "key": "content",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.content }}"
+            },
+            {
+              "key": "author",
+              "cssSelector": "={{ $('Loop Over Items').item.json.schema.author }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        64,
+        576
+      ],
+      "id": "5b941c62-5987-4453-9f6e-63b42cd5c3a9",
+      "name": "Parse thử4"
+    },
+    {
+      "parameters": {
+        "amount": 1
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -512,
+        912
+      ],
+      "id": "13e4c774-70ee-4da3-8556-844055c5d9c3",
+      "name": "Wait",
+      "webhookId": "4cbc8333-4c1c-4386-bc94-8451949a2495",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://crawl4ai:11235/crawl",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"urls\": [\n    \"{{ $json.url }}\"\n  ]\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        768
+      ],
+      "id": "113bb849-c86c-4b10-8541-09e8de152a82",
+      "name": "Lấy bằng crawl4ai",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "Thêm links rss mới dạng: https://feeds.feedburner.com/TheHackersNews",
+        "height": 224,
+        "width": 208
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -2032,
+        -160
+      ],
+      "typeVersion": 1,
+      "id": "1e81e64e-8eb1-4649-a83b-7ab5f7f0bd1d",
+      "name": "Sticky Note"
+    }
+  ],
+  "connections": {
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Dùng LLM lấy schema",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Lấy links mới",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy links mới": {
+      "main": [
+        [
+          {
+            "node": "Lấy XML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy XML": {
+      "main": [
+        [
+          {
+            "node": "Parse nội dung XML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse nội dung XML": {
+      "main": [
+        [
+          {
+            "node": "Lấy bằng HTTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy body để giảm tokens": {
+      "main": [
+        [
+          {
+            "node": "Dùng LLM lấy schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dùng LLM lấy schema": {
+      "main": [
+        [
+          {
+            "node": "Lấy json schema từ LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy json schema từ LLM": {
+      "main": [
+        [
+          {
+            "node": "Test thử schema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test thử schema": {
+      "main": [
+        [
+          {
+            "node": "Parse thử",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse thử": {
+      "main": [
+        [
+          {
+            "node": "Thêm vào database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy bằng HTTP": {
+      "main": [
+        [
+          {
+            "node": "Lấy body để giảm tokens2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lấy HTML bằng crawl4ai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy HTML bằng crawl4ai": {
+      "main": [
+        [
+          {
+            "node": "Lấy body để giảm tokens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Dùng LLM lấy schema1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dùng LLM lấy schema1": {
+      "main": [
+        [
+          {
+            "node": "Lấy json schema từ LLM1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy json schema từ LLM1": {
+      "main": [
+        [
+          {
+            "node": "Lấy bằng HTTP1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse thử1": {
+      "main": [
+        [
+          {
+            "node": "Thêm vào database1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy body để giảm tokens2": {
+      "main": [
+        [
+          {
+            "node": "Dùng LLM lấy schema1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table2": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Lấy links mới1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Select rows from a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select rows from a table": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy bằng HTTP1": {
+      "main": [
+        [
+          {
+            "node": "Parse thử1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy links mới1": {
+      "main": [
+        [
+          {
+            "node": "Lấy XML1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy XML1": {
+      "main": [
+        [
+          {
+            "node": "Parse nội dung XML1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse nội dung XML1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items1": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Lấy bằng HTTP2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lấy bằng crawl4ai",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy bằng HTTP2": {
+      "main": [
+        [
+          {
+            "node": "Parse thử4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse thử3": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse thử4": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lấy bằng crawl4ai": {
+      "main": [
+        [
+          {
+            "node": "Parse thử3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {
+    "Schedule Trigger": [
+      {
+        "timestamp": "2025-08-13T02:18:37.279-04:00",
+        "Readable date": "August 13th 2025, 2:18:37 am",
+        "Readable time": "2:18:37 am",
+        "Day of week": "Wednesday",
+        "Year": "2025",
+        "Month": "August",
+        "Day of month": "13",
+        "Hour": "02",
+        "Minute": "18",
+        "Second": "37",
+        "Timezone": "America/New_York (UTC-04:00)"
+      }
+    ]
+  },
+  "meta": {
+    "instanceId": "5cc6e443c0d6a18417a424fd8df352c4526fb25f4db624bb47f850e72f4a69f5"
+  }
+}
